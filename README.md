@@ -8,7 +8,7 @@ OpenASC is an open-source set of threat, control and asset catalogs for automoti
 - **Threat Catalog**: A list of interconnected automotive threats. They are classified with STRIDE and MITRE ATT&CK® and mapped to the UN R155 Annex 5 threat categories.
 - **Control Catalog**: Standard security controls (cryptographic, hardware, process) that lower how feasible an attack is. They are mapped to the UN R155 mitigations.
 - **Asset Catalog**: A list of the physical and logical parts of the vehicle, covering different E/E architectures.
-- **Capability Taxonomy for Graphs**: One strict syntax (`Action:Class:Domain`) with no overlaps and no gaps (MECE). Tools use it to build attack paths. Threats use `requires` and `grants`. Controls use `denies` and `overriddenBy`, which act as gates.
+- **Capability Taxonomy for Graphs**: One strict syntax (`Action:Class:Domain`) with 8 actions, 8 asset classes and 8 domains. It is kept small on purpose; the few combinations whose meaning is not obvious are listed under "The Verbs". Tools use it to build attack paths. Threats use `requires` and `grants`. Controls use `denies` and `overriddenBy`, which act as gates, and `detects` for what they only notice.
 - **AI Vector Integration**: The schema can feed embedding models that run on your own machine, for example to rank threats by relevance.
 - **JSON Schema Validation**: Every catalog is checked against strict JSON Schemas, so the data stays consistent and easy for programs to read.
 
@@ -17,7 +17,8 @@ OpenASC is an open-source set of threat, control and asset catalogs for automoti
 catalogs/         # The main catalogs for assets, threats, and controls, plus property-rubric.json
 schemas/          # JSON Schemas for assets, threats, and controls
 scripts/          # Validation and path report scripts (npm run validate:all, npm run report:paths)
-tools/            # Maintainer tools: the semantic lint (npm run lint:semantics)
+tools/lint/       # The semantic lint (npm run lint:semantics)
+.github/workflows # Runs validation and the strict lint on every push and pull request
 LICENSE.md        # MIT License
 package.json      # Project metadata and scripts
 README.md         # Project documentation
@@ -50,6 +51,9 @@ npm run validate:assets
 
 # Validate all catalogs
 npm run validate:all
+
+# Validate, then run the semantic lint; fails on every ERROR and WARN finding (this is what CI runs)
+npm test
 ```
 
 ## Catalog Formats
@@ -84,16 +88,39 @@ There are exactly 8 actions, and each one is different from the others. This mak
 * **`Elevate`**: Gain more privileges or change the logical state (e.g., bypassing a secure boot check, User to Root).
 * **`Fault`**: Physically change the state of the hardware (e.g., voltage glitching, electromagnetic fault injection, DFA). As a capability the attacker holds (`Fault:Compute`) it means a fault injection has worked, along with whatever a successful injection can bring: corrupted or skipped computation, a bypassed authentication or secure-boot check, a key leaked through DFA, a crash or reset. A crash or reset is an effect here, not the action. An attack whose only goal is to deny service uses `Disrupt`.
 
+Some combinations have a fixed meaning in the catalog:
+
+* **`Elevate:Interface`**: acting with a legitimate user's rights through an app, a user interface or an API: a stolen account, an insider, a missing authorization check, a relayed key, a signed-in session left behind. The system serves this user normally, so encryption and allowlists do not stop them. The domain says whose rights they are: `External` a vehicle owner or another customer, `Backend` staff, developers, dealers and workshops, `Body` the holder of the key, `Infotainment` the user signed in at the head unit, `Telematics` the backend or the app as the vehicle sees them.
+* **`Execute:Network`**, **`Execute:Interface`**: malware using a connection of the vehicle as its own, to receive orders or to send data out. `Network` is the cellular link or the internet, `Interface` a device nearby (radio, cable, USB). Encryption and file permissions do not stop it; rules for outgoing connections do.
+* **`Extract:Interface`**: a secret read off the user instead of the system: a password typed into a phishing page, a one-time code shown on a phone. Hardware that protects keys in the vehicle does not deny it; multi-factor authentication does. The domain says whose secret it is: `External` for a vehicle user, `Backend` for staff and partners.
+* **`Extract:Compute`**: what a running system tells about itself: processes, software versions, its own connections and network settings. Nothing stored is taken, so encryption and file permissions do not stop it; a strict policy that hides the system from an app does.
+* **`Extract:Network`**: what a network tells when somebody scans it: which devices, addresses and services answer. Firewalls and segmentation hide them, and an intrusion detection system notices the scan.
+* **`Inject:Interface`**: sending requests to a port, a radio or a management interface, such as a tool on the OBD-II port, a device in radio range or a login page of another server (`Backend`). In `Telematics` it is a position on the cellular radio link of the vehicle, such as a false base station; a tool on the OBD-II port does not have it.
+* **`Inject:Memory`**: a storage medium that is plugged in and read, such as a prepared USB stick. A USB device that poses as a keyboard or a network adapter is `Inject:Peripheral`.
+* **`Inject:Executable`**: bringing in software that is genuine and signed, but the wrong version (rollback). Secure boot accepts it; only anti-rollback protection denies it.
+* **`Inject:Data`**: feeding data that a component takes for its own, such as poisoned training data, a manipulated delivery from a supplier, charging parameters from a rogue station, a false V2X message, or text an assistant reads as an instruction.
+* **`Intercept:Crypto`**: a secret read while it travels, such as a session key, a token or a password sent over a bus. `Extract:Crypto` is the same secret taken from where it is stored.
+* **`Elevate:Crypto`**: an access or integrity check that no longer protects, such as a guessed seed and key, a skipped signature check or a weak algorithm.
+* **`Inject:Crypto`**: a genuine proof sent again: a recorded key-fob code, an authenticated frame or a login token. It is valid, only old, so authentication accepts it; counters, time stamps and one-time values deny it.
+* **`Intercept:Compute`**: hands on the hardware: an opened control unit, probes on its pins, access to a server rack.
+* **`Execute:Compute`**: code that runs outside the control of the operating system, such as code written straight into RAM, on a second controller or in a TEE.
+* **`Elevate:Compute`**: control over a processor or its isolation below the operating system, for example out of a virtual machine or into a TEE, or over a chip after a fault. A container shares the kernel of its host, so leaving one gives `Elevate:Executable`.
+* **`Modify:Compute`**: exchanged or added hardware, such as a manipulated control unit or an implant on the board.
+* **`Inject:Peripheral:External`**: a false counterpart outside the vehicle, such as a manipulated charging station.
+* **`Intercept:Data`**: the content of recorded traffic, read later ("harvest now, decrypt later").
+* **`Modify:Network`**: changed routing or filter rules in a gateway, a firewall or a switch. Changing the messages themselves is `Inject:Network`.
+* **`Elevate:Network`**: a channel that runs with weaker protection than intended, for example after a protocol downgrade, or because nothing proves who sent a message.
+
 ### 2. ALLOWED ASSET CLASSES (The Nouns)
 
-* **`Compute`**: Physical processing units (e.g., MCU, SoC, HSM, GPU, FPGA).
-* **`Memory`**: Physical storage hardware (e.g., Flash, RAM, EEPROM, eFuse).
+* **`Compute`**: Physical processing units (e.g., MCU, SoC, HSM).
+* **`Memory`**: Physical storage hardware (e.g., Flash, RAM, EEPROM).
 * **`Peripheral`**: Edge hardware components (e.g., Sensors, Actuators, Transceivers).
-* **`Network`**: Communication channels and protocol stacks, inside the vehicle or across outside trust boundaries (e.g., CAN, Automotive Ethernet, Cellular link, TLS session, REST API, V2X channel).
-* **`Interface`**: Physical access points: the connector, port, pad or antenna feed where a channel starts or is probed directly (e.g., OBD-II port, USB connector, JTAG pads, EVSE plug).
-* **`Executable`**: Compiled software, logic or running instructions (e.g., Bootloader, OS, Firmware, App).
-* **`Data`**: Passive information at rest (e.g., Configurations, Logs, PII, Calibration data, ML model weights, FPGA bitstreams).
-* **`Crypto`**: Cryptographic security material (e.g., Keys, Certificates, Seeds, Entropy).
+* **`Network`**: Communication channels and protocol stacks, inside the vehicle or across outside trust boundaries (e.g., CAN, Cellular link, REST API).
+* **`Interface`**: Physical access points: the connector, port, pad or antenna feed where a channel starts or is probed directly (e.g., OBD-II port, USB connector, JTAG pads). The entry points for people belong here too: the login of an account, an app session or a staff portal, which `Elevate:Interface` and `Extract:Interface` act on.
+* **`Executable`**: Compiled software, logic or running instructions (e.g., Firmware, OS, App).
+* **`Data`**: Passive information at rest (e.g., Configurations, Logs, PII). ML model weights and FPGA bitstreams count too.
+* **`Crypto`**: Cryptographic security material (e.g., Keys, Certificates, Seeds).
 
 ### 3. ALLOWED DOMAINS (The Trust Boundaries)
 
@@ -104,20 +131,31 @@ There are exactly 8 actions, and each one is different from the others. This mak
 * **`ADAS`**: Autonomous driving, perception, and decision algorithms.
 * **`Telematics`**: External connectivity and gateway routing.
 * **`Backend`**: OEM or third-party cloud infrastructure and services.
-* **`External`**: Off-board entities (e.g., Mobile Apps, EVSE, Diagnostic Tools, Key Fobs).
+* **`External`**: Off-board entities (e.g., Mobile Apps, EVSE, Key Fobs).
 * **`*` (wildcard)**: Used for capabilities and assets that do not belong to one domain. These are platform-level parts such as a root of trust, a hypervisor or a shared secure element, which every domain relies on. The `domain` enum therefore has 9 values, but only 8 are vehicle domains. The wildcard is a placeholder for matching, not a 9th domain.
 
-**How wildcards match:** when a tool checks whether a capability an attacker holds (from a threat's `grants`) meets a capability that is required (in another threat's `requires`, or in a control's `denies` or `overriddenBy`), it first replaces every `*` with the domain of the instance being checked (see "Per-domain instances" below). Only then does it compare the `domain` fields. A `*` on either side becomes that domain. So in the Infotainment instance, a held `Modify:Memory:*` is `Modify:Memory:Infotainment` and meets exactly that. A named domain only ever matches itself. `action` and `assetClass` are never wildcards: they must match exactly. This keeps each comparison cheap and stops one capability from quietly meeting every action and class in a domain. If a threat or control really covers several actions or classes, write an explicit `OR` (in `requires` or `overriddenBy`) or list several entries (in `grants` or `denies`) instead of using a wildcard.
+**How wildcards match:** when a tool checks whether a capability an attacker holds (from a threat's `grants`) meets a capability that is required (in another threat's `requires`, or in a control's `denies`, `detects` or `overriddenBy`), it first replaces every `*` with the domain of the instance being checked (see "Per-domain instances" below). Only then does it compare the `domain` fields. A `*` on either side becomes that domain. So in the Infotainment instance, a held `Modify:Memory:*` is `Modify:Memory:Infotainment` and meets exactly that. A named domain only ever matches itself. `action` and `assetClass` are never wildcards: they must match exactly. This keeps each comparison cheap and stops one capability from quietly meeting every action and class in a domain. If a threat or control really covers several actions or classes, write an explicit `OR` (in `requires` or `overriddenBy`) or list several entries (in `grants` or `denies`) instead of using a wildcard.
 
-**Per-domain instances: `*` is a placeholder for one domain (catalog 2.0)** Many threats in the catalog are generic technique templates, such as runtime memory tampering or privilege escalation through a compromised executable. How they work does not depend on which vehicle domain hosts them, so their `requires` and `grants` use `*`. A tool treats such an entry as a **template** and makes **one instance per domain**, replacing every `*` in it (on the `requires` side and the `grants` side, and for controls in `denies` and `overriddenBy`) with that domain. `T.06.1` in Telematics needs `Execute:Executable:Telematics` and gives `Elevate:Executable:Telematics`; the same entry in Powertrain is a separate step with its own domain. An instance never mixes domains, so a capability granted in one domain never meets a requirement in an unrelated one. Entries that name their domains are used as written, and they are the **only** way from one domain to another. A control is instantiated the same way: getting past Secure Boot in Telematics does not get past it in Powertrain. (Catalog 1.x said to resolve `*` once per analysis, for the domain being studied. That is the special case of an analysis that never leaves one domain, and it gives the same answers there.)
+**Per-domain instances: `*` is a placeholder for one domain (catalog 2.0)** Many threats in the catalog are generic technique templates, such as runtime memory tampering or privilege escalation through a compromised executable. How they work does not depend on which vehicle domain hosts them, so their `requires` and `grants` use `*`. A tool treats such an entry as a **template** and makes **one instance per domain**, replacing every `*` in it (on the `requires` side and the `grants` side, and for controls in `denies`, `detects` and `overriddenBy`) with that domain. `T.06.1` in Telematics needs `Execute:Executable:Telematics` and gives `Elevate:Executable:Telematics`; the same entry in Powertrain is a separate step with its own domain. An instance never mixes domains, so a capability granted in one domain never meets a requirement in an unrelated one. Entries that name their domains are used as written, and they are the **only** way from one domain to another. A control is instantiated the same way: getting past Secure Boot in Telematics does not get past it in Powertrain. A control instance acts only in its own domain: of the capabilities in `denies` and `detects`, the Chassis instance uses those written with `*` or with `Chassis`, and a `*` in `overriddenBy` means Chassis there. An instance with nothing left in both lists does nothing and is not used. A control without any `*` is not a template: it exists once and is used as written. (Catalog 1.x said to resolve `*` once per analysis, for the domain being studied. That is the special case of an analysis that never leaves one domain, and it gives the same answers there.)
 
 **Do not use `domain: "*"` on both `requires` and `grants` for a threat that moves the attacker from one domain to another.** An instance binds every wildcard to its one domain. A threat with `*` on both sides can therefore only mean "same domain in, same domain out". It cannot describe a move between domains, whatever its `description` says. If the move is one specific case (for example, code execution in Telematics that lets the attacker inject messages in Powertrain through a gateway), use named domains on the sides that need them. If the threat is a generic template for a mechanism that can bridge several domains (for example, a Central Gateway that relays between the segments it connects), list every domain it could reach as separate named entries: an `OR` of named domains in `requires`, or several named entries in `grants`. Do not rely on `*`. A project catalog that uses such a template for one real vehicle should shorten the list to the domains its gateway really connects, instead of keeping the full list from the template.
 
-**Links between domains.** A link, such as the connection between the vehicle and the cloud, has an end in each domain it joins and a path in between (`External`). A threat that attacks the link itself, by intercepting or altering what travels over it, lists the capability for every end it touches. For the vehicle-to-cloud link that means `Telematics` and `Backend`, next to `External` for the path. This is the same wide approach as for the gateway above: a project catalog can shorten the list. The same information also passes through the vehicle's own networks. The generic sniffing threats (written with `*`) cover that, one analysis domain at a time.
+**Links between domains.** A link, such as the connection between the vehicle and the cloud, has an end in each domain it joins and a path in between (`External`). A threat that attacks the link itself, by intercepting or altering what travels over it, lists the capability for every end it touches. For the vehicle-to-cloud link that means `Telematics` and `Backend`, next to `External` for the path. Sending into the backend this way (`Inject:Network:Backend`) is left out, because it also means a place inside the network of the backend; a changed request only reaches a public service there (T.06.15). This is the same wide approach as for the gateway above: a project catalog can shorten the list. The same information also passes through the vehicle's own networks. The generic sniffing threats (written with `*`) cover that, one analysis domain at a time.
 
-**Domains on controls.** Use `*` in a control's `denies` and `overriddenBy` unless the control itself is tied to one domain, or to the border between two. A control describes a mechanism (a scheduler, a file system check, an allowlist), and the mechanism works the same in every domain. Keep a named domain only when the control's own text ties it there. A project catalog can narrow a control to the domains it really has, in the same way as for a template threat. 
+**Instances that mean nothing.** Some templates describe something that exists only on control units and vehicle buses, such as UDS, bus-off or a CAN flood. A template always has an instance in every domain, so these have one in `Backend` and `External` too. There, read the text in its general sense (a guessed password instead of a guessed seed and key, a flooded server network instead of a flooded bus), and remove the instance from a project where it has none.
 
-**Bypassing a control.** A control falls when what it rests on can be changed: rules and policy fall to `Modify:Data`, certificates and trust stores to `Modify:Crypto`, and the chain ends at hardware that cannot be changed (HSM, TPM, OTP, eFuses), which denies `Modify:Crypto` and falls only to `Fault:Compute`. A bypass must not need something the control itself denies.
+**Domains on controls.** Use `*` in a control's `denies` and `overriddenBy` unless the control itself is tied to one domain, or to the border between two. A control describes a mechanism (input validation, a file system check, an allowlist), and the mechanism works the same in every domain. Keep a named domain only when the control's own text ties it there. A project catalog can narrow a control to the domains it really has, in the same way as for a template threat.
+
+A control that exists only in part of the system names those domains in `denies` and `detects` and keeps `*` in `overriddenBy`. SecOC, for example, names the five domains with vehicle buses (Powertrain, Chassis, Body, Infotainment, ADAS): a SecOC key stolen in Body gets past SecOC in Body, not in Chassis, and SecOC does nothing on a cellular link or in the backend. Telematics is left out there because its network capabilities also stand for the link to the outside. A watchdog works in every ECU, so it names Telematics too, but not Backend and External.
+
+**Bypassing a control.** A control falls when what it rests on can be changed: rules and policy fall to `Modify:Data`, certificates and trust stores to `Modify:Crypto`, and the chain ends at hardware that cannot be changed (HSM, TPM, OTP, eFuses), which denies `Modify:Crypto` and falls to `Fault:Compute`. Hands on the board (`Intercept:Compute`) also get past a discrete TPM, whose bus can be probed, and past keys that the main processor uses in clear. Encryption also falls to whoever runs code where the data is used in clear. A bypass must not need something the control itself denies. List a bypass only when it really defeats the control, or when an attacker who holds it already reaches what the control denies by a route the control does not see. For example, whoever runs code on the host reads the data without breaking its encryption. Do not list a capability just because an unrelated attacker happens to hold it. That would switch the control off for every other attacker who holds it too. A named domain in `overriddenBy` counts in every instance of the control, so name one only for something that defeats the control everywhere, such as the signing key in the `Backend`; otherwise use `*`. When a control is linked to a threat it cannot stop, correct what the threat grants or what the control denies instead.
+
+**When a control counts for a threat.** A tool links a control to a threat when both of these hold:
+
+1. The control `denies` (or `detects`) at least one capability the threat `grants`, after every `*` is replaced with the domain of the instance. A capability with a named domain counts only in the instance of that domain.
+2. The attacker is not already past the control. Take one way to meet the threat's `requires` and add the other capabilities the same threat grants: at least one such way must leave the control's `overriddenBy` unmet. Ways that no chain of threats can reach do not count. For `detects`, leave the other granted capabilities out: an alarm raised during the step stands, even if the step then gives the means to silence the monitor.
+
+So a control that is bypassed by what the threat needs or brings along is not linked to it, even if it denies one of its grants. It can still stop an earlier or a later step of the same attack.
 
 ### 4. ALLOWED METADATA (The Engineering Tags)
 
@@ -131,6 +169,17 @@ When you write an Asset, Threat or Control in the JSON catalogs, pick the tags t
 * **6. Software Environments**: `RTOS`, `HLOS`, `Hypervisor`, `Container`, `Bootloader`, `Middleware`, `App / Service`, `Kernel / Driver`, `ML Model / Weights`, `Config / Calibration File`, `SBOM / Software Composition`, `LLM / Conversational AI`
 * **7. Security Mechanisms**: `HSM / SHE`, `TEE`, `TPM / SE`, `SecOC`, `MACsec / IPsec`, `TLS / DTLS`, `Secure Boot`, `TRNG / PRNG`, `PUF`, `IDS / IPS`, `OAuth / OIDC / SAML`
 * **8. Cryptographic Assets**: `PKI / Certificates`, `Symmetric Keys`, `Asymmetric Keys`, `Hashes`, `MAC / HMAC / CMAC`, `Digital Signatures`, `Nonces / IVs`, `Passwords / PINs`, `Tokens / API Keys`, `Seeds / RoT Data`, `Session Keys / Ephemeral Secrets`
+
+### 5. ALLOWED CONTROL TYPES
+
+Every control has one of these 4 types in `controlType`. A capability does not contain the type.
+
+* **`Preventive`**: Stops the attacker (e.g., encryption, a firewall).
+* **`Detective`**: Notices an attack but does not stop it (e.g., intrusion detection, logging).
+* **`Corrective`**: Limits the damage or gets things working again (e.g., a watchdog, a backup).
+* **`Organizational`**: Something people do (e.g., software testing, supplier security).
+
+The type does not decide what a control does on an attack path. That is in its `denies` and `detects`, see "Capability Fields" below.
 
 ---
 
@@ -148,20 +197,33 @@ Tools such as the [openasc.org](https://openasc.org) Playground read the catalog
 **On Control entries:**
 
 * **`denies`**: The `Action:Class:Domain` capabilities this control stops the attacker from gaining. A control that denies a capability blocks every attack path that comes after it.
-* **`overriddenBy`**: A condition that says what the attacker would need to get around this control completely. It models controls that work only under certain conditions, and their weak points. A control that declares no `overriddenBy` is a deliberate hard block: nothing in the catalog can defeat it, and tools show it that way (every control in the current catalog declares one). A declared bypass must not need a capability that the control itself denies, because such a bypass can never be met.
+* **`detects`**: The capabilities this control notices when an attacker gains them, without stopping them (IDS, logging, monitoring). Detection never cuts a path. Tools may raise the attack potential of a watched step. A `Detective` control must have `detects` and must not have `denies`; other controls may have both.
+* **`overriddenBy`**: A condition that says what the attacker would need to get around this control completely. It models controls that work only under certain conditions, and their weak points. A control that declares no `overriddenBy` is a deliberate hard block: nothing in the catalog can defeat it, and tools show it that way (in this catalog, every control that denies something must declare one; lint rule S28 checks it). A declared bypass must not need a capability that the control itself denies, because such a bypass can never be met.
+
+On an attack path, these fields count and not the `controlType`:
+
+| The control lists | On an attack path |
+|---|---|
+| `denies` | It blocks the step until the attacker gets past it (`overriddenBy`). The step is then at least as hard as the control. |
+| `detects` | It never blocks. The step is at least as hard as the control, because the attacker has to stay unnoticed. |
+
+The type alone would not be enough. The Vehicle Security Operations Center (C.22) is `Organizational` but only detects, and Jamming Detection and Connectivity Fallback (C.03.18) is `Corrective` and does both. In a `Corrective` control, `denies` says which loss does not last.
+
+So a corrective or an organizational control can block a step just like a preventive one. In practice it may be less certain. Software testing, for example, never finds every flaw. The openasc.org Playground treats all types the same, but another tool may treat organizational controls as weaker.
 
 **On any entry (structure fields):**
 
 * **`refines`** (threats and controls): the id of the parent entry. It is always the entry's own id without its last `.n` part (`C.05.2` refines `C.05`). An entry that others refine is an *umbrella*: a category or tactic heading (`T.16` Lateral Movement, `C.05` Digital Signature), not a concrete mechanism. Chain the concrete entries below it. The openasc.org tool never suggests an umbrella as a step in an attack path, and the semantic lint (`npm run lint:semantics`) does the same.
+* **Two views of the same step**: T.01 to T.06 follow STRIDE, T.07 to T.20 follow the Auto-ISAC Automotive Threat Matrix, whose names and copies stay as published. A step that both know therefore appears twice, such as glitching (T.02.5 and T.12.5) or a kernel flaw (T.06.1 and T.12.3). Pick the one that fits your method and count it once.
 * **`partOf`** (assets): the id of the asset that contains this one (`A.022` is part of `A.040`). It is only a cross-reference for organisation and plays no part in capability matching.
 
 ### The CIANA Properties - `compromises` / `protects` / `cybersecurityProperties`
 
 Threats, controls and assets each carry a list of properties from the same 5 values: `Confidentiality`, `Integrity`, `Availability`, `Authenticity` and `Non Repudiation`. The field name is different for each type, because each one relates to the property in a different way:
 
-* **Threat `compromises`**: the properties this threat breaks when it succeeds. It should agree with what its `grants` mean (for example, a threat that grants `Extract:Crypto` should list `Confidentiality`).
-* **Control `protects`**: the properties this control defends. It should agree with its `denies` and `overriddenBy`. A purely detective control such as an IDS protects different properties than a purely preventive one.
-* **Asset `cybersecurityProperties`**: the properties the asset needs to stay trustworthy, whatever the threat or control. This is the asset's own baseline security need.
+* **Threat `compromises`**: the properties this threat breaks when it succeeds. It must list every property that its `grants` break directly under the table below (for example, a threat that grants `Extract:Crypto` lists `Confidentiality`; lint rule S6b).
+* **Control `protects`**: the properties this control defends. It should agree with its `denies` and `detects`: list the main property of each, and none that neither of them supports under the table below.
+* **Asset `cybersecurityProperties`**: the properties the asset needs to stay trustworthy, whatever the threat or control. This is the asset's own baseline security need. Code, message flows and keys always include `Authenticity`, records that serve as evidence include `Non Repudiation`, and every listed property should be one that some threat can break.
 
 The values are shared because the idea (confidentiality, integrity and so on) is the same. 
 
@@ -169,15 +231,15 @@ The values are shared because the idea (confidentiality, integrity and so on) is
 
 A realistic path has layers, and the catalog is written so that the capabilities follow them:
 
-1. **Access** - the starting points, the only threats with no `requires`. Each one declares an **`attackVector`** (ISO/SAE 21434 Annex I, attack-vector based approach): `Network` (remote, over a public or cellular network), `Adjacent` (in radio or sensor range: Bluetooth, Wi-Fi, V2X, RF, the road environment), `Local` (a local interface or media in the cabin) or `Physical` (hands on the vehicle or the hardware). Starting points give **access** in a named domain (`Inject`/`Intercept:Interface`, `Intercept:Compute` for hands on a board, `Extract:Crypto:External` for phished credentials) or, for a remotely reachable service, user-level code execution in the domain that exposes it (Telematics, Infotainment). They never give root, keys or code changes in a domain behind the gateway.
+1. **Access** - the starting points, the only threats with no `requires`. Each one declares an **`attackVector`** (ISO/SAE 21434 Annex G, attack-vector based approach): `Network` (remote, over a public or cellular network), `Adjacent` (in radio or sensor range, such as Bluetooth or Wi-Fi), `Local` (a local interface or media in the cabin) or `Physical` (hands on the vehicle or the hardware). Starting points give **access** in a named domain (`Inject`/`Intercept:Interface`, `Intercept:Compute` for hands on a board, `Extract:Interface:External` for a phished password, `Inject:Peripheral` for a sensor that is fed false input, `Inject:Data:Telematics` for a forged V2X message, `Disrupt` for a jammed radio link or a flooded service) or, for a remotely reachable service, what that service gives away: user-level code execution in the domain that exposes it (Telematics, Infotainment, Backend), or data and functions the service hands to the wrong caller. Access that was never taken away (the app of a former owner) and a delivery the manufacturer takes for genuine (`Inject:Data:Backend`) are starting points as well. So are malware on a workshop tool (T.06.24) and passwords stolen from the computer of an employee (T.04.14): the first gives the port of the vehicle, the second a password. Starting points never give root, keys, code changes or a fault in the vehicle or the backend; lint rule S22 checks this.
 2. **Exploit** - needs access in a domain and gives `Execute:Executable` there.
-3. **Escalate** - `Execute` to `Elevate` in the same domain.
-4. **Move** - named-domain entries only. Domains behind the central gateway are reached through Telematics (gateway routing): root on the gateway/TCU gives `Inject:Network` in the vehicle domains, root on an ECU of another domain reaches the gateway's network. OTA delivery from the Backend needs the signing key **and** control of the delivery path.
-5. **Impact** - `Modify:Executable/Data/Crypto`, `Execute:Peripheral`, `Inject:Peripheral`, `Disrupt:*` in the target domain.
+3. **Escalate** - `Execute` to `Elevate` in the same domain. Whoever gets root with a debugger on the opened unit runs programs with T.10.1.
+4. **Move** - named-domain entries only. Domains behind the central gateway are reached through Telematics (gateway routing): root on the gateway/TCU gives `Inject:Network` in the vehicle domains and, for diagnostic requests, `Inject:Interface`; root on an ECU of another domain, together with a key the gateway accepts or a defeated access check of the gateway, can change the gateway's filter rules (T.13.2) and then move on through it (T.06.7). OTA delivery from the Backend needs the signing key **and** control of the delivery path.
+5. **Impact** - `Modify:Executable/Data/Crypto`, `Execute:Peripheral`, `Inject:Peripheral`, `Disrupt:*` in the target domain. Changed software gives nothing before it runs: the step from `Modify:Executable` to `Execute` and `Elevate:Executable` is T.02.16. Secure Boot denies the change and so cuts everything after it. Some threats list the capability they use once more in `grants`, so that the controls that act on it are shown at the threat where engineers look for them: Secure Boot at T.02.16, SecOC at T.02.19, T.20.7 and T.20.8, multi-factor authentication at T.01.2 and T.01.19, USB protection at T.09.4, authenticated diagnostics at T.20.3, build and supplier security at T.02.23 and T.09.8. This gives the attacker nothing new.
 
-Physical attacks on a board (debug ports, flash extraction, glitching) need `Intercept:Compute` in that domain first, which only physical vehicle access gives, and only for in-vehicle domains. Fault injection (`Fault:Compute`) is a step of its own (T.02.5), not something access hands out. `npm run report:paths` prints, per attack vector and domain, the round in which key capabilities are first held; lint rule F2 warns when a remote path to code changes in Powertrain, Chassis, Body or ADAS takes fewer than 3 steps.
+Physical attacks on a board (debug ports, flash extraction, glitching) need `Intercept:Compute` in that domain first, which only physical access gives: to the vehicle for the in-vehicle domains (T.06.6), to the server site for the Backend (T.06.12). Plugging a tool into the OBD-II port (T.06.16) gives the port, not the board. Fault injection (`Fault:Compute`) is a step of its own (T.02.5), not something access hands out. `npm run report:paths` prints, per attack vector and domain, the round in which key capabilities are first held; lint rule F2 warns when a remote path to code changes in Powertrain, Chassis, Body or ADAS takes fewer than 3 steps.
 
-**Control types.** Controls declare `controlType`: `Preventive` (stops the capabilities it denies), `Detective` (notices an attack: IDS, logging, monitoring) or `Organizational` (processes, key management, VSOC). Detective and organizational controls keep their `denies` for compatibility, but tools may treat them as weaker than a preventive barrier; their main effect is the raised attack potential.
+**Diagnostic writes.** Changing memory, code or configuration over the network with standard diagnostics needs an unlocked session: a way to send requests, over the vehicle network (`Inject:Network`) or in a diagnostic session (`Inject:Interface`, for example a tool on the OBD-II port), **and** a key (`Extract:Crypto`) or a defeated access check (`Elevate:Crypto`). This is where authenticated diagnostics cuts the path. Message authentication on the bus (SecOC) does not, because it does not cover diagnostic requests.
 
 ### Capabilities and Compromised Properties
 
@@ -192,8 +254,11 @@ A tool can let an engineer set a goal such as "lose Integrity on Executable in P
 | `Inject` (any class) | Integrity, Authenticity (spoofed origin) |
 | `Disrupt` (any class) | Availability |
 | `Disrupt:Data` | Availability, Non Repudiation |
-| `Execute`, `Elevate` (any class except Crypto) | Integrity of the asset it acts on (code or privilege controlled by the attacker is already a loss of integrity) |
+| `Execute:Network`, `Execute:Interface` | Confidentiality (data leaves the vehicle unnoticed) |
+| `Execute`, `Elevate` (any class not listed in another row) | Integrity of the asset it acts on (code or privilege controlled by the attacker is already a loss of integrity) |
 | `Elevate:Crypto` | Authenticity, Non Repudiation (acting under another's authority) |
+| `Elevate:Interface` | Integrity, Authenticity (someone else acts as the user) |
+| `Elevate:Network` | Authenticity, Non Repudiation (the channel no longer proves who is speaking) |
 | `Fault` | Integrity, Availability, Authenticity, Confidentiality (a successful fault injection and what it can bring: corrupted or skipped computation, a bypassed check, a crash or reset, key leakage through DFA) |
 
 The table is a default, not a fixed rule. A project whose TARA counts attacker code execution as a loss of every property can ship its own `property-rubric.json`. The openasc.org Playground also lets a user change single rows for one analysis. Only the changed rows are stored, and the goal is marked as using custom rules.
@@ -201,11 +266,23 @@ The table is a default, not a fixed rule. A project whose TARA counts attacker c
 
 ### Attack Potential Scoring
 
-The `attackFeasibility.attackPotential` block on each threat (and the matching `attackFeasibilityReduction.attackPotentialReduction` block on each control) follows **ISO/SAE 21434 Annex I Table I.1**. Each of the five parts gets one rating key. The letters name the part and the number names the level within it: `ET0`-`ET4` (Elapsed Time, 5 levels), `SE0`-`SE3` (Specialist Expertise, 4 levels), `KoIC0`-`KoIC3` (Knowledge of the Item or Component, 4 levels), `WoO0`-`WoO3` (Window of Opportunity, 4 levels), `Eq0`-`Eq3` (Equipment, 4 levels). On a threat, a lower number means the attack is easier. On a control, a lower number means a smaller reduction.
+Threats (`attackFeasibility.attackPotential`) and controls (`attackFeasibilityReduction.attackPotentialReduction`) are rated with the attack potential of **ISO/SAE 21434 Annex G**. Five parts are rated: elapsed time (`ET`), specialist expertise (`SE`), knowledge of the item or component (`KoIC`), window of opportunity (`WoO`) and equipment (`Eq`). The number after the letters is the level, in the order of the standard. `0` is the easiest level for the attacker, and every step up is harder. What each level stands for is in Annex G.
+
+**Controls.** Controls are rated like threats, but it works the opposite way. High levels on a threat mean that the attack is hard, so its feasibility is low. High levels on a control mean that it is hard to get past, so the control is strong. An attacker who has to get past a control needs at least its levels. They replace lower levels of the threat and are never added to them. `0` means the control does not make that part harder.
+
+**One step at a time.** Rate each threat as if the attacker already holds what it `requires`. The effort for getting there is rated on the step that gives it. For example, reading a bus is easy for someone who is connected to it; getting connected is a threat of its own with its own window of opportunity. Tools combine the steps of a path, so counting the access twice would make long paths look harder than they are.
+
+**The easiest realistic way.** Rate the easiest realistic way to carry out the attack, not the hardest. If a public exploit can be adapted in weeks, rate those weeks, even if finding a new flaw takes a year.
+
+**Time and equipment.** Elapsed time includes the preparation. The rationale of a threat must name a time that fits its level (lint rule S32). For equipment, what counts is how hard it is to get. A CAN adapter or a diagnostic tool is standard equipment, while a debug probe or a software-defined radio is specialised.
 
 ### Impact Scoring
 
 To align with ISO/SAE 21434, OpenASC rates damage in **Assets** from two points of view: `oem` and `roadUser`. A `supplier` view can be added.
+
+Rate the damage on its own: what happens to the OEM or the road user when the property is lost. How likely the attack is, how many vehicles it reaches and which threats lead to the asset belong to the threat side and must not lower or raise the impact.
+
+An asset with the domain `*` stands for a part that exists in every domain, such as firmware or a bus. It is rated by its worst realistic instance (firmware of the brakes, not of the seat heater). A project that uses it for one control unit lowers the rating to what fits there.
 
 ### Scalability
 
@@ -221,10 +298,10 @@ Every threat has a required `scalability` field with one of three values: `Singl
 Every threat also has a required `threatActors` list with one or more values. It says *who* would realistically carry out the threat and *why*. This is a third question, apart from `attackFeasibility` (how hard) and `scalability` (how far it reaches). The list leaves out skill labels such as "script kiddie". `attackFeasibility` already covers skill through its `specialistExpertise` and `equipment` parts, so this field is about motive and how the actor gets access, not ability.
 
 * **`Nation-State / State-Sponsored`**: well-funded actors directed by a government, motivated by espionage, strategic disruption or sabotage. Use it only for threats that need a lot of skill or aim at high-value targets (root-of-trust material, supply-chain implants, backend infrastructure at scale), and not for every serious-sounding threat.
-* **`Organized Cybercrime`**: motivated by money: vehicle theft rings, selling data, fraud, extortion. This is the most widely used value, because most threats have some way to make money.
+* **`Organized Cybercrime`**: motivated by money, for example through theft, fraud or extortion. This is the most widely used value, because most threats have some way to make money.
 * **`Hacktivist`**: motivated by beliefs or politics. Prefers disruptive or visible results to quiet financial gain.
 * **`Insider (Employee / Dealer / Supplier)`**: someone who misuses access they got through a job, a dealership or a supplier *relationship*. It does not mean "an attacker who already has code execution from an earlier step", because that applies to outside attackers too and says nothing about a relationship.
-* **`Vehicle Owner / Authorized User`**: the vehicle's own legitimate holder acting against the interest of the OEM (or of a regulator or insurer): unlocking paid features or getting around DRM, odometer or emissions tampering, insurance or warranty fraud, switching off telemetry, or rolling back firmware to get a removed feature back.
+* **`Vehicle Owner / Authorized User`**: the vehicle's own legitimate holder acting against the interest of the OEM (or of a regulator or insurer), for example by unlocking paid features, odometer tampering or warranty fraud.
 
 These values come from the ENISA Threat Landscape and from industry threat-intelligence lists (Nation-State, Organized Cybercrime, Hacktivist, Insider). We added Vehicle Owner / Authorized User, which is the automotive version of the "customer" threat source in NIST SP 800-30. Neither ISO/SAE 21434 nor SAE J3061 defines threat actors. ISO/SAE 21434 avoids the question by rating attack feasibility instead, and this catalog does that too. `threatActors` is our own addition on top of the standard, not a value taken from it.
 
