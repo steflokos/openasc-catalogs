@@ -1,0 +1,21 @@
+name: Validate catalogs
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # package-lock.json is not tracked, so npm ci cannot be used
+      - run: npm install --no-audit --no-fund
+      - run: npm run validate:all
+      - run: npm run lint:strict

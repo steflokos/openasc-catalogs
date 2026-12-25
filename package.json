@@ -1,8 +1,7 @@
 {
     "name": "openasc-catalogs",
-    "version": "0.1.0",
+    "version": "2.1.0",
     "description": "Open-source automotive security catalogs assisting in Threat Analysis & Risk Assessment processes",
-    "main": "index.js",
     "type": "module",
     "scripts": {
         "validate:threats": "node scripts/validate.js threats",
@@ -10,7 +9,9 @@
         "validate:assets": "node scripts/validate.js assets",
         "validate:all": "node scripts/validate.js all",
         "lint:semantics": "node tools/lint/lint.mjs all",
-        "report:paths": "node scripts/report-paths.mjs"
+        "report:paths": "node scripts/report-paths.mjs",
+        "lint:strict": "node tools/lint/lint.mjs all --strict",
+        "test": "npm run validate:all && npm run lint:strict"
     },
     "keywords": [
         "automotive",
@@ -25,5 +26,6 @@
     "devDependencies": {
         "ajv": "^8.17.1",
         "ajv-formats": "^2.1.1"
-    }
+    },
+    "private": true
 }
