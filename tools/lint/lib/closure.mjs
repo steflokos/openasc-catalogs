@@ -14,6 +14,9 @@ export function bind(node, domain) {
     return node.domain === '*' ? { action: node.action, assetClass: node.assetClass, domain } : node;
 }
 
+/** What a control's `denies` or `detects` covers in the instance of one domain: the entries written with `*` or with that domain. */
+export const inDomain = (nodes, domain) => (nodes ?? []).filter((n) => n.domain === '*' || n.domain === domain);
+
 export const keyOf = (node) => `${node.action}:${node.assetClass}:${node.domain}`;
 
 export const boundKey = (node, domain) => keyOf(bind(node, domain));
@@ -85,7 +88,7 @@ export function rawClosure(pool, domain) {
 }
 
 /** Whether an entry is a template (a `*` anywhere in its capabilities): tools instantiate it once per domain. */
-export const isTemplate = (e) => JSON.stringify([e.requires ?? null, e.grants ?? [], e.denies ?? [], e.overriddenBy ?? null]).includes('"domain":"*"');
+export const isTemplate = (e) => JSON.stringify([e.requires ?? null, e.grants ?? [], e.denies ?? [], e.detects ?? [], e.overriddenBy ?? null]).includes('"domain":"*"');
 
 /**
  * Per-domain instance closure (README "Domains"): every template threat runs once per domain with `*` bound to it,

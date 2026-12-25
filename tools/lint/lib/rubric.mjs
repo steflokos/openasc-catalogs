@@ -1,7 +1,7 @@
 // tools/lint/lib/rubric.mjs
 //
 // Reads catalogs/property-rubric.json: which granted capabilities count as "this security property is compromised", the
-// outcomes of a goal (README, section "Outcomes"). It is a different question from what `compromises` lists:
+// outcomes of a goal (README, section "Capabilities and Compromised Properties"). It is a different question from what `compromises` lists:
 // `compromises` is the TARA-facing, worst-case damage list and stays as the author wrote it; the rubric decides which
 // grants ARE the compromise, so a goal is not satisfied by every capability a listing threat happens to grant.
 //

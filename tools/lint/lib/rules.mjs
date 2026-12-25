@@ -5,10 +5,10 @@
 // and `run` returns { findings: [{ ids: string[], message: string }], metrics?: object }.
 // Severity is about intent, not about how unusual something looks (see lint.mjs for the policy):
 //   error = a contradiction or impossibility whatever the author meant
-//   warn  = what an entry declares and what it does disagree: the owner fixes it or accepts it (lint-allow.json)
+//   warn  = what an entry declares and what it does disagree: fix the entry
 //   info  = a fact or a measurement, never a verdict
 
-import { DOMAINS, bind, boundKey, instanceClosure, keyOf, leavesOf, rawClosure, waysOf } from './closure.mjs';
+import { DOMAINS, bind, boundKey, inDomain, instanceClosure, isTemplate, keyOf, leavesOf, rawClosure, satisfied, waysOf } from './closure.mjs';
 import { CONVENTION, PROPERTIES, implied, rubricProblems, supports } from './rubric.mjs';
 import { TAG_PATTERNS } from './tagPatterns.mjs';
 
@@ -34,6 +34,15 @@ function satisfiableWithout(cond, banned) {
     return (cond.OR ?? []).some((c) => satisfiableWithout(c, banned));
 }
 
+/** Words in an elapsed-time rationale that fit each level: up to a day, a week, a month, six months, and more. */
+const DURATIONS = {
+    ET0: /\b(seconds?|minutes?|hours?|immediate(ly)?|a day)\b/i,
+    ET1: /\b(days|a week)\b/i,
+    ET2: /\b(weeks|a month)\b/i,
+    ET3: /\b(months|multi-month)\b/i,
+    ET4: /\b(years?|more than (six|6) months)\b/i,
+};
+
 /** Entry name, marked when it is an umbrella (a `refines` parent): consumers never use those as connectors. */
 const label = (ctx, t) => (ctx.umbrellaT.has(t.id) ? `${t.name} [umbrella]` : t.name);
 
@@ -42,19 +51,37 @@ const requirementsOf = (ctx) => [
     ...ctx.controls.filter((c) => c.overriddenBy).map((c) => ({ id: c.id, field: 'overriddenBy', cond: c.overriddenBy })),
 ];
 
+/**
+ * How `control` meets `threat` in domain `d`, for the denied capability `key`: 'blocks' when the threat can come to its
+ * grant without holding a way past the control, 'around' when every way it can take there satisfies `overriddenBy`, null
+ * when the threat does not give `key` there or cannot fire there at all. What the threat gives besides the denied
+ * capabilities counts as held, as in the tools: the control does not stop that part. `reach` is the raw closure.
+ */
+function meets(control, threat, d, key, reach) {
+    const given = (threat.grants ?? []).map((g) => boundKey(g, d));
+    if (!given.includes(key)) return null;
+    const ways = waysOf(threat.requires, d).filter((way) => [...way].every((k) => reach.has(k)));
+    if (ways.length === 0) return null;
+    if (!control.overriddenBy) return 'blocks';
+    const denied = new Set(inDomain(control.denies, d).map((n) => boundKey(n, d)));
+    const free = given.filter((k) => !denied.has(k));
+    return ways.some((way) => !satisfied(control.overriddenBy, new Set([...way, ...free]), d)) ? 'blocks' : 'around';
+}
+
 const domainsList = (ds) => (ds.length === DOMAINS.length ? 'all 8 domains' : ds.join(', '));
 
 export const RULES = [
     // ---------------------------------------------------------------- controls as gates
     {
         id: 'S1a', severity: 'warn', scope: ['controls'],
-        title: 'control whose declared bypass can never be satisfied: every way in its overriddenBy needs a capability the control itself denies (a deliberate hard block simply declares no overriddenBy; decide: hard block, real bypass, or accept)',
+        title: 'control whose declared bypass can never be satisfied: every way in its overriddenBy needs a capability the control itself denies (name a real bypass)',
         run(ctx) {
             const findings = [];
             for (const c of ctx.controls) {
                 if (!c.overriddenBy) continue;
                 const bad = DOMAINS.filter((d) => {
-                    const denied = new Set((c.denies ?? []).map((n) => boundKey(n, d)));
+                    const denied = new Set(inDomain(c.denies, d).map((n) => boundKey(n, d)));
+                    if (!denied.size) return false; // the control does not act in this domain
                     const ways = waysOf(c.overriddenBy, d);
                     return ways.length > 0 && ways.every((w) => w.some((k) => denied.has(k)));
                 });
@@ -72,7 +99,8 @@ export const RULES = [
                 if (!c.overriddenBy) continue;
                 const bad = DOMAINS.filter((d) => {
                     const held = ctx.catalogClosure(d).held;
-                    const denied = new Set((c.denies ?? []).map((n) => boundKey(n, d)));
+                    const denied = new Set(inDomain(c.denies, d).map((n) => boundKey(n, d)));
+                    if (!denied.size) return false; // the control does not act in this domain
                     return !waysOf(c.overriddenBy, d).some((w) => w.every((k) => held.has(k) && !denied.has(k)));
                 });
                 if (bad.length) findings.push({ ids: [c.id], message: `${c.name}: nothing in the catalog defeats it in ${domainsList(bad)}` });
@@ -96,8 +124,8 @@ export const RULES = [
         },
     },
     {
-        id: 'S2', severity: 'warn', scope: ['controls'],
-        title: "control that denies in a named domain, so it does nothing in the others (use `*` unless the control's own text ties it to the domain or to the border between two, a cloud service for example; record the reason in lint-allow.json)",
+        id: 'S2', severity: 'info', scope: ['controls'],
+        title: "control that denies in a named domain, so it does nothing in the others (use `*` unless the control's own text ties it to the domain or to the border between two, a cloud service for example)",
         run(ctx) {
             const findings = ctx.controls
                 .filter((c) => (c.denies ?? []).some((d) => d.domain !== '*'))
@@ -106,8 +134,8 @@ export const RULES = [
         },
     },
     {
-        id: 'S18', severity: 'warn', scope: ['controls'],
-        title: 'control that applies in a domain (it denies there, or in every domain with `*`) but whose way past it names only other domains, so it can never be bypassed there (say `*` if the bypass does not depend on the domain, or record intent in lint-allow.json)',
+        id: 'S18', severity: 'info', scope: ['controls'],
+        title: 'control that applies in a domain (it denies there, or in every domain with `*`) but whose way past it names only other domains, so it can never be bypassed there (say `*` if the bypass does not depend on the domain)',
         run(ctx) {
             // a leaf can be met in domain d only when it names `*` or d; OR needs one such leaf, AND needs all
             const meetable = (cond, d) => (cond.action ? cond.domain === '*' || cond.domain === d : cond.AND ? cond.AND.every((x) => meetable(x, d)) : (cond.OR ?? []).some((x) => meetable(x, d)));
@@ -121,7 +149,7 @@ export const RULES = [
         },
     },
     {
-        id: 'S3', severity: 'warn', scope: ['controls'],
+        id: 'S3', severity: 'info', scope: ['controls'],
         title: "child control whose domain scope differs from its parent's (wider: child has a domain the parent lacks; narrower: parent is `*`, child is concrete only)",
         run(ctx) {
             const findings = [];
@@ -137,6 +165,91 @@ export const RULES = [
                 else if (narrows) findings.push({ ids: [c.id, parent.id], message: `${c.name}: narrower than ${parent.id} (only ${[...cd].join(', ')})` });
             }
             return { findings };
+        },
+    },
+    {
+        id: 'S21', severity: 'warn', scope: ['controls'],
+        title: 'denied capability the control never stops: every concrete threat that gives it already needs what gets around the control (drop that bypass, or drop the deny)',
+        run(ctx) {
+            const findings = [];
+            const reach = instanceClosure(ctx.concrete);
+            for (const c of ctx.controls) {
+                for (const node of c.denies ?? []) {
+                    let around = [];
+                    let blocks = false;
+                    for (const d of node.domain === '*' ? DOMAINS : [node.domain]) {
+                        const key = boundKey(node, d);
+                        for (const t of ctx.concrete) {
+                            const how = meets(c, t, d, key, reach);
+                            if (how === 'blocks') blocks = true;
+                            if (how === 'around') around.push(t.id);
+                        }
+                    }
+                    around = uniq(around);
+                    if (!blocks && around.length) findings.push({ ids: [c.id], message: `${c.name}: ${triple(node)} is only given by threats that already get around it (${around.slice(0, 6).join(', ')}${around.length > 6 ? ` +${around.length - 6}` : ''})` });
+                }
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S23', severity: 'info', scope: ['threats', 'controls'],
+        title: 'capability a concrete threat gives that no concrete control denies, so no control can cut that step (umbrella controls do not count: tools never offer them)',
+        run(ctx) {
+            const denied = new Set();
+            for (const c of ctx.controls) {
+                if (ctx.umbrellaC.has(c.id)) continue;
+                for (const n of c.denies ?? []) for (const d of n.domain === '*' ? DOMAINS : [n.domain]) denied.add(boundKey(n, d));
+            }
+            const open = new Map();
+            for (const t of ctx.concrete) {
+                for (const g of t.grants ?? []) {
+                    const missing = (g.domain === '*' ? DOMAINS : [g.domain]).filter((d) => !denied.has(boundKey(g, d)));
+                    if (!missing.length) continue;
+                    const shape = `${g.action}:${g.assetClass}`;
+                    const row = open.get(shape) ?? { domains: new Set(), threats: new Set() };
+                    missing.forEach((d) => row.domains.add(d));
+                    row.threats.add(t.id);
+                    open.set(shape, row);
+                }
+            }
+            return {
+                findings: [...open].map(([shape, r]) => ({ ids: [...r.threats], message: `${shape} in ${domainsList(DOMAINS.filter((d) => r.domains.has(d)))}` })),
+                metrics: { shapes: open.size },
+            };
+        },
+    },
+    {
+        id: 'S24', severity: 'warn', scope: ['controls'],
+        title: "a denied or detected capability's primary property (first in its rubric row) is not listed in protects",
+        run(ctx) {
+            const findings = [];
+            for (const c of ctx.controls) {
+                const needed = uniq([...(c.denies ?? []), ...(c.detects ?? [])].map((g) => implied(g)).filter(Boolean));
+                const missing = needed.filter((p) => !(c.protects ?? []).includes(p));
+                if (missing.length) findings.push({ ids: [c.id], message: `${c.name}: denies or detects a loss of ${missing.join(', ')}, not listed in protects` });
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S25', severity: 'warn', scope: ['controls'],
+        title: 'protects lists a property that nothing the control denies or detects supports under the rubric',
+        run(ctx) {
+            const findings = [];
+            for (const c of ctx.controls) {
+                const supported = new Set([...(c.denies ?? []), ...(c.detects ?? [])].flatMap((g) => supports(g)));
+                const extra = (c.protects ?? []).filter((p) => !supported.has(p));
+                if (extra.length) findings.push({ ids: [c.id], message: `${c.name}: ${extra.join(', ')}` });
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S28', severity: 'warn', scope: ['controls'],
+        title: 'control that denies something and declares no overriddenBy, which makes it a hard block nothing can defeat (name what gets around it)',
+        run(ctx) {
+            return { findings: ctx.controls.filter((c) => (c.denies ?? []).length && !c.overriddenBy).map((c) => ({ ids: [c.id], message: c.name })) };
         },
     },
     {
@@ -221,6 +334,52 @@ export const RULES = [
         },
     },
     {
+        id: 'S22', severity: 'warn', scope: ['threats'],
+        title: 'starting point that hands out more than access: privileges, keys, stored-data or code changes, a fault, or code execution outside the domains that expose a remote service (README "Layers of an attack path")',
+        run(ctx) {
+            const exposed = ['Telematics', 'Infotainment', 'Backend'];
+            const tooMuch = (g) => {
+                if (g.domain === 'External') return false; // the attacker's own side
+                if (g.action === 'Elevate' && g.assetClass === 'Interface') return false; // an account's own rights, not a privilege on the system
+                if (['Elevate', 'Modify', 'Fault'].includes(g.action)) return true;
+                if (g.action === 'Extract' && g.assetClass === 'Crypto') return true;
+                return g.action === 'Execute' && g.assetClass !== 'Peripheral' && !exposed.includes(g.domain);
+            };
+            const findings = [];
+            for (const t of ctx.roots) {
+                const bad = (t.grants ?? []).filter(tooMuch);
+                if (bad.length) findings.push({ ids: [t.id], message: `${t.name}: ${bad.map(triple).join(', ')}` });
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S27', severity: 'warn', scope: ['threats', 'controls'],
+        title: 'entry with no UN R155 mapping (add the closest Annex 5 code)',
+        run(ctx) {
+            const findings = [];
+            for (const name of ['threats', 'controls']) {
+                if (!ctx.kinds.includes(name)) continue;
+                for (const e of ctx[name]) if (!(e.unitedNationsRegulation155 ?? []).length) findings.push({ ids: [e.id], message: e.name });
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S29', severity: 'info', scope: ['threats', 'controls'],
+        title: 'UN R155 Annex 5 code that no entry maps to',
+        run(ctx) {
+            const findings = [];
+            for (const name of ['threats', 'controls']) {
+                if (!ctx.kinds.includes(name)) continue;
+                const used = new Set(ctx[name].flatMap((e) => e.unitedNationsRegulation155 ?? []));
+                const missing = ctx.schemas[name].properties.unitedNationsRegulation155.items.enum.filter((code) => !used.has(code));
+                if (missing.length) findings.push({ ids: [], message: `${name}: ${missing.join(', ')}` });
+            }
+            return { findings };
+        },
+    },
+    {
         id: 'S12', severity: 'error', scope: ['threats', 'controls'],
         title: 'requirement leaf that no other concrete threat can ever grant (unsatisfiable)',
         run(ctx) {
@@ -257,13 +416,26 @@ export const RULES = [
     },
     {
         id: 'S6b', severity: 'warn', scope: ['threats'],
-        title: "a grant's primary property (first in its rubric row, e.g. Extract -> Confidentiality, Modify / Inject / Execute / Elevate -> Integrity, Disrupt -> Availability) is not listed in compromises",
+        title: 'a property that a grant breaks directly under the rubric (e.g. Inject -> Integrity and Authenticity) is not listed in compromises',
         run(ctx) {
             const findings = [];
             for (const t of ctx.threats) {
-                const needed = uniq((t.grants ?? []).map((g) => implied(g)).filter(Boolean));
+                const needed = uniq((t.grants ?? []).flatMap((g) => supports(g)));
                 const missing = needed.filter((p) => !(t.compromises ?? []).includes(p));
                 if (missing.length) findings.push({ ids: [t.id], message: `${label(ctx, t)}: grants imply ${missing.join(', ')}, not listed` });
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S32', severity: 'warn', scope: ['threats'],
+        title: 'elapsed-time rationale that names no duration, or none that fits its level (README "Attack Potential Scoring")',
+        run(ctx) {
+            const findings = [];
+            for (const t of ctx.concrete) {
+                const { feasibility, rationale } = t.attackFeasibility.attackPotential.elapsedTime;
+                const named = Object.keys(DURATIONS).filter((level) => DURATIONS[level].test(rationale));
+                if (!named.includes(feasibility)) findings.push({ ids: [t.id], message: `${t.name}: rated ${feasibility}, text names ${named.join(', ') || 'no duration'}` });
             }
             return { findings };
         },
@@ -442,7 +614,7 @@ export const RULES = [
     },
     {
         id: 'S7f', severity: 'warn', scope: ['threats', 'controls', 'assets'],
-        title: 'field the schema does not define (the schemas do not set additionalProperties)',
+        title: 'field the schema does not define (validation rejects it too)',
         run(ctx) {
             const findings = [];
             for (const [name, items] of [['threats', ctx.threats], ['controls', ctx.controls], ['assets', ctx.assets]]) {
@@ -528,10 +700,10 @@ export const RULES = [
         },
     },
     {
-        id: 'S15', severity: 'info', scope: ['assets'],
+        id: 'S15', severity: 'warn', scope: ['assets'],
         title: 'impact rationale that argues from threat scalability or attack effort (Fleet-Wide, per-device, physical access) instead of the damage scenario; the README keeps scalability on threats only',
         run(ctx) {
-            const re = /fleet-wide|scalab|per-device|per-vehicle|single-vehicle|physical access/i;
+            const re = /fleet-wide|scalab|per-device|per-vehicle|single-vehicle|physical access|\bT\.\d\d|threat reaches/i;
             const findings = [];
             for (const a of ctx.assets) {
                 const cells = [];
@@ -556,7 +728,7 @@ export const RULES = [
         },
     },
     {
-        id: 'S17', severity: 'warn', scope: ['assets'],
+        id: 'S17', severity: 'info', scope: ['assets'],
         title: 'privacy impact rated above None while Confidentiality is not among the asset\'s cybersecurityProperties',
         run(ctx) {
             const findings = [];
@@ -578,6 +750,33 @@ export const RULES = [
                 if (named.length > 1 && a.domain !== '*') findings.push({ ids: [a.id], message: `${a.name}: names ${named.join(' and ')}, bound to ${a.domain}` });
                 else if (named.length === 1 && a.domain !== named[0]) findings.push({ ids: [a.id], message: `${a.name}: names ${named[0]}, bound to ${a.domain}` });
             }
+            return { findings };
+        },
+    },
+    {
+        id: 'S26', severity: 'warn', scope: ['assets'],
+        title: 'cybersecurity property that no concrete threat can break on the class and domain of the asset, so a tool has no goal to offer for it',
+        run(ctx) {
+            const findings = [];
+            const lost = new Set();
+            for (const t of ctx.concrete)
+                for (const g of t.grants ?? [])
+                    for (const d of g.domain === '*' ? DOMAINS : [g.domain]) for (const p of supports(g)) lost.add(`${g.assetClass}:${d}:${p}`);
+            for (const a of ctx.assets) {
+                const ds = a.domain === '*' ? DOMAINS : [a.domain];
+                const none = (a.cybersecurityProperties ?? []).filter((p) => !ds.some((d) => lost.has(`${a.class}:${d}:${p}`)));
+                if (none.length) findings.push({ ids: [a.id], message: `${a.name} (${a.class}:${a.domain}): ${none.join(', ')}` });
+            }
+            return { findings };
+        },
+    },
+    {
+        id: 'S31', severity: 'warn', scope: ['assets'],
+        title: 'code, message flow or key material that does not list Authenticity (who produced the code, sent the message or issued the key matters for all three)',
+        run(ctx) {
+            const findings = ctx.assets
+                .filter((a) => ['Executable', 'Network', 'Crypto'].includes(a.class) && !(a.cybersecurityProperties ?? []).includes('Authenticity'))
+                .map((a) => ({ ids: [a.id], message: `${a.name} (${a.class})` }));
             return { findings };
         },
     },
