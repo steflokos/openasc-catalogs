@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 
@@ -7,7 +8,8 @@ const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv);
 
 // 1. Pre-load all standalone schemas into AJV cache so $ref matching works natively
-const schemaDir = "schemas";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const schemaDir = path.join(root, "schemas");
 fs.readdirSync(schemaDir).forEach(file => {
   if (file.endsWith(".schema.json") && !file.includes("-array")) {
     const individualSchema = JSON.parse(fs.readFileSync(path.join(schemaDir, file), "utf-8"));
@@ -17,7 +19,7 @@ fs.readdirSync(schemaDir).forEach(file => {
 });
 
 function load(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  return JSON.parse(fs.readFileSync(path.join(root, filePath), "utf-8"));
 }
 
 function validateCatalog(schemaPath, dataPath, arrayKey, label) {

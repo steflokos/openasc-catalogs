@@ -10,11 +10,13 @@
         },
         "name": {
             "type": "string",
-            "description": "Name of the asset, e.g., 'BMS Master Firmware'"
+            "description": "Name of the asset, e.g., 'BMS Master Firmware'",
+            "minLength": 1
         },
         "description": {
             "type": "string",
-            "description": "Detailed description of the asset and its function within the system"
+            "description": "Detailed description of the asset and its function within the system",
+            "minLength": 1
         },
         "class": {
             "type": "string",
@@ -186,7 +188,8 @@
             "required": [
                 "oem",
                 "roadUser"
-            ]
+            ],
+            "additionalProperties": false
         }
     },
     "required": [
@@ -195,9 +198,11 @@
         "description",
         "class",
         "domain",
+        "metadata",
         "cybersecurityProperties",
         "impact"
     ],
+    "additionalProperties": false,
     "$defs": {
         "StakeholderImpact": {
             "type": "object",
@@ -231,12 +236,13 @@
                 },
                 "rationale": {
                     "type": "string",
-                    "description": "Optional explanation for why this specific impact rating was chosen",
-                    "default": ""
+                    "description": "Why this rating was chosen: the damage if the asset is compromised, never how hard or how far-reaching the attack is.",
+                    "minLength": 1
                 }
             },
             "required": [
-                "level"
+                "level",
+                "rationale"
             ],
             "additionalProperties": false
         },

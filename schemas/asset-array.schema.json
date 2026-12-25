@@ -16,7 +16,9 @@
             "type": "array",
             "items": {
                 "$ref": "asset.schema.json"
-            }
+            },
+            "minItems": 1
         }
-    }
+    },
+    "additionalProperties": false
 }

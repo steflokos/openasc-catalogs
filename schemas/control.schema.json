@@ -10,11 +10,13 @@
         },
         "name": {
             "type": "string",
-            "description": "Name of the control, e.g., 'Asymmetric Encryption'"
+            "description": "Name of the control, e.g., 'Asymmetric Encryption'",
+            "minLength": 1
         },
         "description": {
             "type": "string",
-            "description": "Detailed description of the control"
+            "description": "Detailed description of the control",
+            "minLength": 1
         },
         "metadata": {
             "type": "array",
@@ -126,7 +128,8 @@
                     "type": "string",
                     "format": "uri"
                 }
-            }
+            },
+            "additionalProperties": false
         },
         "notes": {
             "type": "string",
@@ -162,7 +165,8 @@
                     "M23",
                     "M24"
                 ]
-            }
+            },
+            "uniqueItems": true
         },
         "attackFeasibilityReduction": {
             "type": "object",
@@ -171,19 +175,19 @@
                     "type": "object",
                     "properties": {
                         "elapsedTime": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/ElapsedTime"
                         },
                         "specialistExpertise": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/SpecialistExpertise"
                         },
                         "knowledgeOfTheItemOrComponent": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/KnowledgeOfTheItem"
                         },
                         "windowOfOpportunity": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/WindowOfOpportunity"
                         },
                         "equipment": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/Equipment"
                         }
                     },
                     "required": [
@@ -192,12 +196,14 @@
                         "knowledgeOfTheItemOrComponent",
                         "windowOfOpportunity",
                         "equipment"
-                    ]
+                    ],
+                    "additionalProperties": false
                 }
             },
             "required": [
                 "attackPotentialReduction"
-            ]
+            ],
+            "additionalProperties": false
         },
         "refines": {
             "type": "string",
@@ -216,17 +222,30 @@
                     "Authenticity",
                     "Non Repudiation"
                 ]
-            }
+            },
+            "minItems": 1,
+            "uniqueItems": true
         },
         "denies": {
             "type": "array",
-            "description": "The specific capabilities this control prevents an attacker from exercising.",
+            "description": "The capabilities this control stops an attacker from gaining. Only for controls that block (Preventive, Corrective and Organizational ones that take the possibility away). A control that only notices an attack uses `detects` instead.",
             "items": {
                 "$ref": "#/$defs/CapabilityNode"
-            }
+            },
+            "minItems": 1,
+            "uniqueItems": true
+        },
+        "detects": {
+            "type": "array",
+            "description": "The capabilities this control notices when an attacker gains or uses them. It never blocks: tools raise the attack potential of the steps it watches.",
+            "items": {
+                "$ref": "#/$defs/CapabilityNode"
+            },
+            "minItems": 1,
+            "uniqueItems": true
         },
         "overriddenBy": {
-            "description": "The specific capabilities an attacker must possess to force this control to fail.",
+            "description": "The capabilities an attacker must hold to get around this control: to defeat what it rests on, or to blind it if it only detects. It must not be something every attack it denies needs anyway (lint rule S21).",
             "anyOf": [
                 {
                     "$ref": "#/$defs/LogicalCondition"
@@ -244,32 +263,147 @@
                 "Corrective",
                 "Organizational"
             ],
-            "description": "What kind of control this is. Preventive controls stop the capabilities they deny. Detective controls notice an attack (and may trigger a response); Organizational controls are processes and governance. Detective and Organizational controls mainly raise the attack potential; tools may show their denies as weaker than a preventive barrier."
+            "description": "What kind of control this is. Preventive controls stop the capabilities they deny. Detective controls only notice an attack, so they declare `detects` and no `denies`. Corrective controls restore the asset after an attack. Organizational controls are processes and governance: they declare `denies` when the process takes the possibility away (a patched flaw), `detects` when it only notices (a VSOC)."
         }
     },
     "required": [
         "id",
         "name",
         "description",
+        "metadata",
+        "controlType",
+        "unitedNationsRegulation155",
         "attackFeasibilityReduction",
         "protects"
     ],
+    "anyOf": [
+        {
+            "properties": {
+                "denies": true
+            },
+            "required": [
+                "denies"
+            ]
+        },
+        {
+            "properties": {
+                "detects": true
+            },
+            "required": [
+                "detects"
+            ]
+        }
+    ],
+    "if": {
+        "properties": {
+            "controlType": {
+                "const": "Detective"
+            }
+        },
+        "required": [
+            "controlType"
+        ]
+    },
+    "then": {
+        "properties": {
+            "detects": true,
+            "denies": false
+        },
+        "required": [
+            "detects"
+        ]
+    },
+    "additionalProperties": false,
     "$defs": {
-        "FeasibilityComponent": {
+        "ElapsedTime": {
             "type": "object",
             "properties": {
                 "feasibility": {
                     "type": "string",
-                    "pattern": "^(ET[0-4]|SE[0-3]|KoIC[0-3]|WoO[0-3]|Eq[0-3])$"
+                    "pattern": "^ET[0-4]$"
                 },
                 "rationale": {
                     "type": "string",
-                    "default": ""
+                    "minLength": 1
                 }
             },
             "required": [
-                "feasibility"
-            ]
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "SpecialistExpertise": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^SE[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "KnowledgeOfTheItem": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^KoIC[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "WindowOfOpportunity": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^WoO[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "Equipment": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^Eq[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
         },
         "CapabilityNode": {
             "type": "object",

@@ -10,11 +10,13 @@
         },
         "name": {
             "type": "string",
-            "description": "Short name or label of the threat, e.g., 'Spoofing'"
+            "description": "Short name or label of the threat, e.g., 'Spoofing'",
+            "minLength": 1
         },
         "description": {
             "type": "string",
-            "description": "Detailed description of the threat"
+            "description": "Detailed description of the threat",
+            "minLength": 1
         },
         "metadata": {
             "type": "array",
@@ -159,7 +161,8 @@
                     "type": "string",
                     "format": "uri"
                 }
-            }
+            },
+            "additionalProperties": false
         },
         "notes": {
             "type": "string",
@@ -242,7 +245,8 @@
                     "31.1",
                     "32.1"
                 ]
-            }
+            },
+            "uniqueItems": true
         },
         "attackFeasibility": {
             "type": "object",
@@ -251,19 +255,19 @@
                     "type": "object",
                     "properties": {
                         "elapsedTime": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/ElapsedTime"
                         },
                         "specialistExpertise": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/SpecialistExpertise"
                         },
                         "knowledgeOfTheItemOrComponent": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/KnowledgeOfTheItem"
                         },
                         "windowOfOpportunity": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/WindowOfOpportunity"
                         },
                         "equipment": {
-                            "$ref": "#/$defs/FeasibilityComponent"
+                            "$ref": "#/$defs/Equipment"
                         }
                     },
                     "required": [
@@ -272,12 +276,14 @@
                         "knowledgeOfTheItemOrComponent",
                         "windowOfOpportunity",
                         "equipment"
-                    ]
+                    ],
+                    "additionalProperties": false
                 }
             },
             "required": [
                 "attackPotential"
-            ]
+            ],
+            "additionalProperties": false
         },
         "refines": {
             "type": "string",
@@ -296,7 +302,9 @@
                     "Authenticity",
                     "Non Repudiation"
                 ]
-            }
+            },
+            "minItems": 1,
+            "uniqueItems": true
         },
         "requires": {
             "description": "The AND/OR capabilities required to execute this threat.",
@@ -314,7 +322,9 @@
             "description": "The new capabilities this threat provides to the attacker upon success.",
             "items": {
                 "$ref": "#/$defs/CapabilityNode"
-            }
+            },
+            "minItems": 1,
+            "uniqueItems": true
         },
         "attackVector": {
             "type": "string",
@@ -324,35 +334,113 @@
                 "Local",
                 "Physical"
             ],
-            "description": "Starting points only (no requires): how the attacker reaches the item, per ISO/SAE 21434 Annex I (attack-vector based approach). Network = remote, over a public or cellular network; Adjacent = in radio or sensor range (Bluetooth, Wi-Fi, V2X, RF, the road environment); Local = through a local interface or media in the cabin (USB, removable media); Physical = hands on the vehicle or the hardware (connectors, boards, the charging inlet)."
+            "description": "Starting points only (no requires): how the attacker reaches the item, per ISO/SAE 21434 Annex G (attack-vector based approach). Network = remote, over a public or cellular network; Adjacent = in radio or sensor range (Bluetooth, Wi-Fi, V2X, RF, the road environment); Local = through a local interface or media in the cabin (USB, removable media); Physical = hands on the vehicle or the hardware (connectors, boards, the charging inlet)."
         }
     },
     "required": [
         "id",
         "name",
         "description",
+        "metadata",
         "classificationModel",
         "scalability",
         "threatActors",
+        "unitedNationsRegulation155",
         "attackFeasibility",
-        "compromises"
+        "compromises",
+        "grants"
     ],
+    "additionalProperties": false,
     "$defs": {
-        "FeasibilityComponent": {
+        "ElapsedTime": {
             "type": "object",
             "properties": {
                 "feasibility": {
                     "type": "string",
-                    "pattern": "^(ET[0-4]|SE[0-3]|KoIC[0-3]|WoO[0-3]|Eq[0-3])$"
+                    "pattern": "^ET[0-4]$"
                 },
                 "rationale": {
                     "type": "string",
-                    "default": ""
+                    "minLength": 1
                 }
             },
             "required": [
-                "feasibility"
-            ]
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "SpecialistExpertise": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^SE[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "KnowledgeOfTheItem": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^KoIC[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "WindowOfOpportunity": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^WoO[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
+        },
+        "Equipment": {
+            "type": "object",
+            "properties": {
+                "feasibility": {
+                    "type": "string",
+                    "pattern": "^Eq[0-3]$"
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "feasibility",
+                "rationale"
+            ],
+            "additionalProperties": false
         },
         "CapabilityNode": {
             "type": "object",

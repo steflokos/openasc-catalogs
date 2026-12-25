@@ -16,7 +16,9 @@
             "type": "array",
             "items": {
                 "$ref": "threat.schema.json"
-            }
+            },
+            "minItems": 1
         }
-    }
+    },
+    "additionalProperties": false
 }
