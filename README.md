@@ -79,60 +79,64 @@ This is a **$8 \times 8 \times 8 \times 88$ Matrix**: 8 actions, 8 classes, 8 do
 
 There are exactly 8 actions, and each one is different from the others. This makes a threat model say *how* the attack works.
 
-* **`Extract`**: Read data or code at rest (e.g., memory dumping, extracting a key, SCA).
-* **`Intercept`**: Read data or code in transit (e.g., passively sniffing a bus, wiretapping).
-* **`Modify`**: Alter data or code at rest (e.g., patching a binary, changing a config).
-* **`Inject`**: Put malicious data or commands into traffic (e.g., spoofing messages, API injection).
-* **`Disrupt`**: Use up resources or deny service (e.g., flooding a network, cutting a physical wire).
-* **`Execute`**: Run any code or commands (e.g., remote code execution).
-* **`Elevate`**: Gain more privileges or change the logical state (e.g., bypassing a secure boot check, User to Root).
-* **`Fault`**: Physically change the state of the hardware (e.g., voltage glitching, electromagnetic fault injection, DFA). As a capability the attacker holds (`Fault:Compute`) it means a fault injection has worked, along with whatever a successful injection can bring: corrupted or skipped computation, a bypassed authentication or secure-boot check, a key leaked through DFA, a crash or reset. A crash or reset is an effect here, not the action. An attack whose only goal is to deny service uses `Disrupt`.
+* **`Extract`**: Read data or code at rest. This can be a file, a memory dump or a key recovered by side-channel analysis. Asking a system or network what is there also counts, such as a port scan. Reading data while it is being sent is `Intercept`.
+* **`Intercept`**: Read data or code in transit. Examples are listening on a CAN bus or recording a radio link. With `Interface` and `Compute` it is the position for this: at a connector, in radio range, or at the pins of an opened control unit. Changing or adding messages is `Inject`.
+* **`Modify`**: Alter data or code at rest. Examples are patching firmware, editing a log or overwriting a variable in RAM. Changing a message while it is being sent is `Inject`.
+* **`Inject`**: Put malicious data or commands into a system. The target takes in something false by itself, such as forged bus messages, requests to a diagnostic port, a false sensor signal or a prepared USB stick. Changed software is `Modify`, even when it arrives as an update.
+* **`Disrupt`**: Use up resources or deny service. Examples are flooding a bus, jamming a radio link, cutting a wire or deleting data.
+* **`Execute`**: Run any code or commands. This can be a program on a control unit or a command that moves an actuator. Getting more rights is `Elevate`.
+* **`Elevate`**: Gain more privileges or change the logical state. The attacker gets rights they should not have, or gets around a security check, such as becoming root or skipping a signature check.
+* **`Fault`**: Physically change the state of the hardware. A voltage glitch or a laser, for example, makes it skip a check, leak a key or crash. `Fault:Compute` means this has worked. If the only goal is to stop a service, it is `Disrupt`.
 
 Some combinations have a fixed meaning in the catalog:
 
 * **`Elevate:Interface`**: acting with a legitimate user's rights through an app, a user interface or an API: a stolen account, an insider, a missing authorization check, a relayed key, a signed-in session left behind. The system serves this user normally, so encryption and allowlists do not stop them. The domain says whose rights they are: `External` a vehicle owner or another customer, `Backend` staff, developers, dealers and workshops, `Body` the holder of the key, `Infotainment` the user signed in at the head unit, `Telematics` the backend or the app as the vehicle sees them.
-* **`Execute:Network`**, **`Execute:Interface`**: malware using a connection of the vehicle as its own, to receive orders or to send data out. `Network` is the cellular link or the internet, `Interface` a device nearby (radio, cable, USB). Encryption and file permissions do not stop it; rules for outgoing connections do.
-* **`Extract:Interface`**: a secret read off the user instead of the system: a password typed into a phishing page, a one-time code shown on a phone. Hardware that protects keys in the vehicle does not deny it; multi-factor authentication does. The domain says whose secret it is: `External` for a vehicle user, `Backend` for staff and partners.
+* **`Execute:Network`**: malware using the cellular link or the internet as its own connection, to receive orders or to send data out. Encryption and file permissions do not stop it; rules for outgoing connections do.
+* **`Execute:Interface`**: malware receiving orders or sending data out over something nearby, such as a Bluetooth device, a USB stick or a radio broadcast. A firewall does not stop it. Strict Wi-Fi, Bluetooth and USB settings do, except for a broadcast that the vehicle only receives.
+* **`Execute:Peripheral`**: an actuator that moves or a vehicle function that runs because the attacker wants it to, such as braking, unlocking the doors or starting the vehicle.
+* **`Extract:Interface`**: the login of a person, such as a password or a one-time code, however the attacker got it: typed into a phishing page, captured on a phone, stolen from a computer or found in open storage. Multi-factor authentication stops it; hardware that protects keys in the vehicle does not. `External` means a vehicle user, `Backend` staff and partners. A key taken out of a control unit or a server is `Extract:Crypto`.
 * **`Extract:Compute`**: what a running system tells about itself: processes, software versions, its own connections and network settings. Nothing stored is taken, so encryption and file permissions do not stop it; a strict policy that hides the system from an app does.
 * **`Extract:Network`**: what a network tells when somebody scans it: which devices, addresses and services answer. Firewalls and segmentation hide them, and an intrusion detection system notices the scan.
-* **`Inject:Interface`**: sending requests to a port, a radio or a management interface, such as a tool on the OBD-II port, a device in radio range or a login page of another server (`Backend`). In `Telematics` it is a position on the cellular radio link of the vehicle, such as a false base station; a tool on the OBD-II port does not have it.
+* **`Inject:Interface`**: being able to send requests to a port, a radio or a management interface, for example with a tool on the OBD-II port, a device in radio range or a connection to another server (`Backend`). In `Telematics` it is the cellular radio link, for example with a false base station, or the connectors of an opened telematics unit; a tool on the OBD-II port does not have it.
 * **`Inject:Memory`**: a storage medium that is plugged in and read, such as a prepared USB stick. A USB device that poses as a keyboard or a network adapter is `Inject:Peripheral`.
 * **`Inject:Executable`**: bringing in software that is genuine and signed, but the wrong version (rollback). Secure boot accepts it; only anti-rollback protection denies it.
-* **`Inject:Data`**: feeding data that a component takes for its own, such as poisoned training data, a manipulated delivery from a supplier, charging parameters from a rogue station, a false V2X message, or text an assistant reads as an instruction.
+* **`Inject:Data`**: false content that a component believes, such as poisoned training data, a manipulated delivery from a supplier, a forged V2X message, false charging values or text an assistant follows as an instruction. A message that only has to get onto a network is `Inject:Network`.
 * **`Intercept:Crypto`**: a secret read while it travels, such as a session key, a token or a password sent over a bus. `Extract:Crypto` is the same secret taken from where it is stored.
-* **`Elevate:Crypto`**: an access or integrity check that no longer protects, such as a guessed seed and key, a skipped signature check or a weak algorithm.
-* **`Inject:Crypto`**: a genuine proof sent again: a recorded key-fob code, an authenticated frame or a login token. It is valid, only old, so authentication accepts it; counters, time stamps and one-time values deny it.
-* **`Intercept:Compute`**: hands on the hardware: an opened control unit, probes on its pins, access to a server rack.
-* **`Execute:Compute`**: code that runs outside the control of the operating system, such as code written straight into RAM, on a second controller or in a TEE.
-* **`Elevate:Compute`**: control over a processor or its isolation below the operating system, for example out of a virtual machine or into a TEE, or over a chip after a fault. A container shares the kernel of its host, so leaving one gives `Elevate:Executable`.
-* **`Modify:Compute`**: exchanged or added hardware, such as a manipulated control unit or an implant on the board.
-* **`Inject:Peripheral:External`**: a false counterpart outside the vehicle, such as a manipulated charging station.
-* **`Intercept:Data`**: the content of recorded traffic, read later ("harvest now, decrypt later").
+* **`Elevate:Crypto`**: an access or integrity check that no longer protects, such as a guessed seed and key, a skipped signature check or a weak algorithm. The pair does not say which check it is, so look at the entry before you connect two steps.
+* **`Inject:Crypto`**: a genuine proof that the attacker holds and can send again: a recorded key-fob code, an authenticated frame or a login token. It is valid, only old, so authentication accepts it; counters, time stamps and one-time values deny it.
+* **`Intercept:Compute`**: physical access to the hardware: an opened control unit, probes on its pins, access to a server rack. Glitching a chip, rewriting it and reading it out start here.
+* **`Intercept:Interface`**: the position to listen: connected to a port or a bus, or in radio range of a link. Reading the messages is the next step, `Intercept:Network`.
+* **`Disrupt:Interface`**: a jammed connection, such as the radio of the key, the cellular link or the communication with a charging station. A jammed sensor or GNSS receiver is `Disrupt:Peripheral`.
+* **`Execute:Compute`**: code that runs outside the control of the operating system, such as code written straight into RAM, in the firmware of a modem, on a second controller or in a TEE.
+* **`Elevate:Compute`**: control below the operating system, for example after leaving a virtual machine, in a TEE, or over a chip after a fault. A container shares the kernel of its host, so leaving one gives `Elevate:Executable`.
+* **`Modify:Compute`**: swapped or added hardware, such as a manipulated control unit, an implant on the board or an emulator in a sensor cable.
+* **`Inject:Peripheral`**: false input to a sensor, such as a false GNSS signal or a manipulated road sign. In `Infotainment` it is a USB device that poses as a keyboard or a network adapter, in `External` a false device outside the vehicle, such as a manipulated charging station.
+* **`Intercept:Data`**: the content of a session that was meant to stay private: read by a false charging station at the other end, or recorded now and decrypted later ("harvest now, decrypt later").
 * **`Modify:Network`**: changed routing or filter rules in a gateway, a firewall or a switch. Changing the messages themselves is `Inject:Network`.
 * **`Elevate:Network`**: a channel that runs with weaker protection than intended, for example after a protocol downgrade, or because nothing proves who sent a message.
 
 ### 2. ALLOWED ASSET CLASSES (The Nouns)
 
-* **`Compute`**: Physical processing units (e.g., MCU, SoC, HSM).
-* **`Memory`**: Physical storage hardware (e.g., Flash, RAM, EEPROM).
-* **`Peripheral`**: Edge hardware components (e.g., Sensors, Actuators, Transceivers).
-* **`Network`**: Communication channels and protocol stacks, inside the vehicle or across outside trust boundaries (e.g., CAN, Cellular link, REST API).
-* **`Interface`**: Physical access points: the connector, port, pad or antenna feed where a channel starts or is probed directly (e.g., OBD-II port, USB connector, JTAG pads). The entry points for people belong here too: the login of an account, an app session or a staff portal, which `Elevate:Interface` and `Extract:Interface` act on.
-* **`Executable`**: Compiled software, logic or running instructions (e.g., Firmware, OS, App).
-* **`Data`**: Passive information at rest (e.g., Configurations, Logs, PII). ML model weights and FPGA bitstreams count too.
-* **`Crypto`**: Cryptographic security material (e.g., Keys, Certificates, Seeds).
+* **`Compute`**: Physical processing units. This is hardware such as an MCU, a SoC or an HSM, and the control units and servers built with it. The code that runs on it is `Executable`.
+* **`Memory`**: Physical storage hardware. This is the storage and its raw content, such as RAM, flash, EEPROM or a USB stick. Use it for work on addresses or a whole memory image. A file, program or key that is read or changed as such is `Data`, `Executable` or `Crypto`.
+* **`Peripheral`**: Edge hardware components. They sense or move something, such as cameras, radar, brakes and door locks. A radio that only measures (GNSS, UWB ranging) and a device connected from outside (charging station, USB keyboard) belong here too.
+* **`Network`**: Communication channels, inside the vehicle or across outside trust boundaries. These are the connections and the messages on them, such as a CAN bus, the cellular link or an API. The routing and filter rules of a gateway belong here too.
+* **`Interface`**: Physical access points and logins. This is an entry point into a system, from outside or inside the vehicle: a connector (OBD-II, USB, debug pads), the radio of a wireless link (cellular, Bluetooth, vehicle key), a management interface or the login of a person. With `Extract` and `Elevate` it means a person's access. The messages that travel through it are `Network`.
+* **`Executable`**: Compiled software, logic or running instructions. This is code that runs or is meant to run: bootloaders, firmware, operating systems, apps and backend services, with their images and update packages.
+* **`Data`**: Passive information at rest. Examples are configuration, calibration values, logs and personal data. Machine learning models and FPGA bitstreams count too. Data being sent is `Network`, except in `Inject:Data` and `Intercept:Data`.
+* **`Crypto`**: Cryptographic security material. These are keys, certificates and passwords, and the seeds and random numbers they are made from, whether stored or being sent. A login taken from a person is `Extract:Interface`.
 
 ### 3. ALLOWED DOMAINS (The Trust Boundaries)
 
-* **`Powertrain`**: Propulsion, energy, and battery management.
-* **`Chassis`**: Steering, braking, and suspension.
-* **`Body`**: Lighting, access, and comfort systems.
-* **`Infotainment`**: User interfaces, displays, and cabin OS.
-* **`ADAS`**: Autonomous driving, perception, and decision algorithms.
-* **`Telematics`**: External connectivity and gateway routing.
-* **`Backend`**: OEM or third-party cloud infrastructure and services.
-* **`External`**: Off-board entities (e.g., Mobile Apps, EVSE, Key Fobs).
-* **`*` (wildcard)**: Used for capabilities and assets that do not belong to one domain. These are platform-level parts such as a root of trust, a hypervisor or a shared secure element, which every domain relies on. The `domain` enum therefore has 9 values, but only 8 are vehicle domains. The wildcard is a placeholder for matching, not a 9th domain.
+* **`Powertrain`**: Propulsion, energy, and battery management. This includes the motor, the battery and charging. The charging station is `External`, the immobilizer is `Body`.
+* **`Chassis`**: Steering, braking, and suspension. Their control units and actuators belong here too, and so does the airbag control unit.
+* **`Body`**: Lighting, access, and comfort systems. Examples are door locks, keyless entry, the digital key, the immobilizer and lights. The key in the driver's pocket is `External`.
+* **`Infotainment`**: User interfaces, displays, and cabin OS. This is what the driver and passengers use, such as displays, USB ports and head unit apps, with the personal data stored there. The phone itself is `External`.
+* **`ADAS`**: Autonomous driving, perception, and decision algorithms. This covers driver assistance too: the cameras, radar and LiDAR, and the software that decides when to steer or brake.
+* **`Telematics`**: External connectivity and gateway routing. This is the telematics unit with its cellular link, the GNSS receiver and the V2X unit. The central gateway with its routing and firewall rules also belongs here, even when it is a separate control unit.
+* **`Backend`**: OEM or third-party cloud infrastructure and services. This covers the servers and services of the manufacturer, its suppliers and its dealers, such as OTA updates, customer accounts, staff portals and the systems that build and sign software. The code-signing keys and the training data for machine learning models are here too.
+* **`External`**: Off-board entities. This is everything outside the vehicle that is not a backend server, such as charging stations, phone apps, key fobs and workshop testers. Bluetooth and Wi-Fi around the vehicle, V2X messages on their way and the vehicle-to-backend connection are here too.
+* **`*` (wildcard)**: Used for capabilities and assets that do not belong to one domain. This is a part that exists in every domain, such as a debug port or a device key. It is a placeholder, not a ninth domain: a tool makes one instance per domain. The `domain` enum therefore has 9 values, but only 8 are vehicle domains.
 
 **How wildcards match:** when a tool checks whether a capability an attacker holds (from a threat's `grants`) meets a capability that is required (in another threat's `requires`, or in a control's `denies`, `detects` or `overriddenBy`), it first replaces every `*` with the domain of the instance being checked (see "Per-domain instances" below). Only then does it compare the `domain` fields. A `*` on either side becomes that domain. So in the Infotainment instance, a held `Modify:Memory:*` is `Modify:Memory:Infotainment` and meets exactly that. A named domain only ever matches itself. `action` and `assetClass` are never wildcards: they must match exactly. This keeps each comparison cheap and stops one capability from quietly meeting every action and class in a domain. If a threat or control really covers several actions or classes, write an explicit `OR` (in `requires` or `overriddenBy`) or list several entries (in `grants` or `denies`) instead of using a wildcard.
 
